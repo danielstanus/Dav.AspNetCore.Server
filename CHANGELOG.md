@@ -5,7 +5,30 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.0] - 2026-10-15
+
+### Security
+
+- Collection write locks are also enforced through absolute `If` tags that include the request path
+  base (e.g. `If: <http://host/dav/dir> (<token>)` now authorizes the store resource `/dir`).
+- Concurrent `PROPPATCH` requests on the same resource no longer lose each other's properties: the
+  XML property store merges with the on-disk state under per-file striped locking.
+- SQL lock managers (SQLite/SQL Server/PostgreSQL) cap active locks with `SqlLockOptions.MaxLocks`
+  (10 000 by default, `507` when exhausted), mirroring the in-memory manager.
+- The configured `Server` header value is sanitized (every control character removed), so it can
+  neither break out of the header value nor make Kestrel reject the response.
+- Corrupt or missing last-modified values from custom stores no longer cause an HTTP 500 in
+  conditional requests (`If-Unmodified-Since` fails safe with `412`).
+- `System.Security.Cryptography.Pkcs` is pinned to `9.0.21` in the SqlServer extension to fix
+  GHSA-846f-f764-76mx (high) and GHSA-2fmv-rv2c-59x7 (moderate), pulled transitively by
+  `Microsoft.Data.SqlClient`. Direct and transitive packages are free of known vulnerabilities.
+
+### Fixed
+
+- CodeQL `security-and-quality` findings at error/warning level are all resolved (verified locally,
+  0 error / 0 warning): thread-safe property registry (`ConcurrentDictionary`), guaranteed
+  `XmlWriter` disposal, `FileStream` creation via `File.Open`, braces in nested `foreach`, and test
+  cleanups. The remaining `recommendation`-level notes were triaged as intentional or cosmetic.
 
 ## [1.3.0] - 2026-10-08
 
@@ -154,7 +177,7 @@ First packaged release of this fork (migration to .NET 10).
 - Basic and Digest authentication.
 - Local file store, in-memory and SQL lock managers, XML and SQL property stores.
 
-[Unreleased]: https://github.com/danielstanus/Dav.AspNetCore.Server/compare/v1.3.0...HEAD
+[1.4.0]: https://github.com/danielstanus/Dav.AspNetCore.Server/releases/tag/v1.4.0
 [1.3.0]: https://github.com/danielstanus/Dav.AspNetCore.Server/releases/tag/v1.3.0
 [1.2.0]: https://github.com/danielstanus/Dav.AspNetCore.Server/releases/tag/v1.2.0
 [1.1.0]: https://github.com/danielstanus/Dav.AspNetCore.Server/releases/tag/v1.1.0

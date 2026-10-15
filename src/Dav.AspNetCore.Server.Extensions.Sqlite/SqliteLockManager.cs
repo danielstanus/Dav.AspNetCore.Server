@@ -132,6 +132,21 @@ public class SqliteLockManager : SqlLockManager
     }
 
     /// <summary>
+    /// Gets the active lock count command.
+    /// </summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="totalSeconds">The total seconds.</param>
+    /// <returns>The prepared command.</returns>
+    protected override DbCommand GetActiveLockCountCommand(DbConnection connection, long totalSeconds)
+    {
+        var command = connection.CreateCommand();
+        command.CommandText = $"SELECT COUNT(*) FROM {GetTableId()} WHERE (Issued + Timeout > @TotalSeconds OR Timeout = 0)";
+        command.Parameters.Add(new SqliteParameter("@TotalSeconds", totalSeconds));
+
+        return command;
+    }
+
+    /// <summary>
     /// Gets the delete command.
     /// </summary>
     /// <param name="connection">The connection.</param>

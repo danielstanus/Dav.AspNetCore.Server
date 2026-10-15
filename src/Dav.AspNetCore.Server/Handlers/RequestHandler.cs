@@ -432,7 +432,11 @@ internal abstract class RequestHandler : IRequestHandler
             if (Item != null)
             {
                 var modifiedResult = await PropertyManager.GetPropertyAsync(Item, XmlNames.GetLastModified, cancellationToken);
-                if (modifiedResult.IsSuccess && DateTimeOffset.Parse(modifiedResult.Value!.ToString()!) > requestHeaders.IfUnmodifiedSince)
+                // A last-modified value that cannot be parsed (custom stores) must not surface as a
+                // 500: treat it as modified, so the precondition fails safely.
+                if (modifiedResult.IsSuccess &&
+                    (!DateTimeOffset.TryParse(modifiedResult.Value?.ToString(), out var modified) ||
+                     modified > requestHeaders.IfUnmodifiedSince))
                 {
                     Context.SetResult(DavStatusCode.PreconditionFailed);
                     return false;
@@ -447,7 +451,10 @@ internal abstract class RequestHandler : IRequestHandler
             if (Item != null)
             {
                 var modifiedResult = await PropertyManager.GetPropertyAsync(Item, XmlNames.GetLastModified, cancellationToken);
-                if (modifiedResult.IsSuccess && DateTimeOffset.Parse(modifiedResult.Value!.ToString()!) <= requestHeaders.IfModifiedSince)
+                // An unparsable value simply does not satisfy the condition: serve the content (200).
+                if (modifiedResult.IsSuccess &&
+                    DateTimeOffset.TryParse(modifiedResult.Value?.ToString(), out var modified) &&
+                    modified <= requestHeaders.IfModifiedSince)
                 {
                     Context.SetResult(DavStatusCode.NotModified);
                     return false;

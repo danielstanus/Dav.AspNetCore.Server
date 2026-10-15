@@ -77,9 +77,11 @@ public class LocalFileStore : FileStore
         var path = StorePath.Resolve(options.RootPath, uri.LocalPath);
         // FileMode.Create truncates an existing file, so a shorter PUT does not leave
         // trailing bytes of the previous content behind (File.OpenWrite does not truncate).
-        return ValueTask.FromResult<Stream>(mode == OpenFileMode.Read 
-            ? System.IO.File.OpenRead(path) 
-            : new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None));
+        // The stream ownership is transferred to the caller, who disposes it.
+        Stream stream = mode == OpenFileMode.Read
+            ? System.IO.File.OpenRead(path)
+            : System.IO.File.Open(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        return ValueTask.FromResult(stream);
     }
 
     public override ValueTask CreateDirectoryAsync(Uri uri, CancellationToken cancellationToken)

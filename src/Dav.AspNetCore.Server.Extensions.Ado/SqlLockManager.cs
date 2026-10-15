@@ -24,6 +24,8 @@ public abstract class SqlLockManager : ILockManager, IDisposable
     protected SqlLockManager(SqlLockOptions options)
     {
         ArgumentNullException.ThrowIfNull(options, nameof(options));
+        if (options.MaxLocks <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "The maximum number of locks must be greater than zero.");
         
         this.options = options;
         connection = new Lazy<DbConnection>(() => CreateConnection(options.ConnectionString));
@@ -58,6 +60,14 @@ public abstract class SqlLockManager : ILockManager, IDisposable
              lockType == LockType.Shared) ||
             activeLocks.Count == 0)
         {
+            // Bound the total number of active locks so a client cannot exhaust the table by
+            // creating locks forever (expired locks do not count, mirroring the in-memory manager).
+            var nowSeconds = (long)(DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds;
+            await using var countCommand = GetActiveLockCountCommand(connection.Value, nowSeconds);
+            var activeLockCount = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken));
+            if (activeLockCount >= options.MaxLocks)
+                return new LockResult(DavStatusCode.InsufficientStorage);
+
             var newLock = new ResourceLock(
                 new Uri($"urn:uuid:{Guid.NewGuid():D}"),
                 uri,
@@ -353,6 +363,16 @@ public abstract class SqlLockManager : ILockManager, IDisposable
         DbConnection connection,
         long totalSeconds);
     
+    /// <summary>
+    /// Gets the active lock count command.
+    /// </summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="totalSeconds">The total seconds.</param>
+    /// <returns>The prepared command.</returns>
+    protected abstract DbCommand GetActiveLockCountCommand(
+        DbConnection connection,
+        long totalSeconds);
+
     /// <summary>
     /// Gets the table id.
     /// </summary>

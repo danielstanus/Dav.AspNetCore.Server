@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Xml.Linq;
 using Dav.AspNetCore.Server.Locks;
 using Microsoft.AspNetCore.Http;
@@ -10,7 +11,10 @@ public delegate ValueTask PropertyChangeCallback(PropertyChangeContext context, 
 
 public class Property
 {
-    internal static readonly Dictionary<Type, Dictionary<XName, Property>> Registrations = new();
+    // The registry is read on every request from multiple threads, so it must be safe for
+    // concurrent access (cs/unsynchronized-static-access). Registrations normally happen at
+    // startup, but nothing prevents two threads from registering or reading at the same time.
+    internal static readonly ConcurrentDictionary<Type, ConcurrentDictionary<XName, Property>> Registrations = new();
     internal readonly PropertyReadCallback? ReadCallback;
     internal readonly PropertyChangeCallback? ChangeCallback;
 
@@ -69,16 +73,11 @@ public class Property
             read,
             change);
 
-        if (!Registrations.TryGetValue(ownerType, out var propertyMap))
-        {
-            propertyMap = new Dictionary<XName, Property>();
-            Registrations.Add(ownerType, propertyMap);
-        }
-        
-        if (propertyMap.ContainsKey(name))
+        var propertyMap = Registrations.GetOrAdd(ownerType, static _ => new ConcurrentDictionary<XName, Property>());
+
+        if (!propertyMap.TryAdd(name, property))
             throw new InvalidOperationException($"The property: {name} was already registered for: {ownerType.FullName}.");
 
-        propertyMap[name] = property;
         return property;
     }
 

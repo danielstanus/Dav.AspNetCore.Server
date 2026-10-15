@@ -50,4 +50,20 @@ public class PropertyTest
         Assert.True(property.Metadata.Computed);
         Assert.True(property.Metadata.Protected);
     }
+
+    [Fact]
+    public void RegisterProperty_Duplicate_ThrowsAndKeepsOriginal()
+    {
+        // arrange
+        var name = XName.Get("MyProperty");
+        var first = Property.RegisterProperty<TestStoreItem>(name);
+
+        // act
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Property.RegisterProperty<TestStoreItem>(name));
+
+        // assert
+        Assert.Contains("already registered", exception.Message);
+        Assert.Same(first, Property.Registrations[typeof(TestStoreItem)][name]);
+    }
 }

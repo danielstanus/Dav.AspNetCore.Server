@@ -183,6 +183,7 @@ These are the defaults and what you normally want to change.
 | `DisallowInfinityDepth` | `false` | Reject `PROPFIND` with `Depth: infinity`. Recommended for large trees. |
 | `MaxLockTimeout` | `1 hour` | Maximum lock timeout. Requests for `Infinite` or a longer timeout are clamped to this value. Set to `null` to allow non-expiring locks. |
 | `ServerName` / `DisableServerName` | `null` / `false` | `Server` response header. The default name does not include the version. Set `DisableServerName = true` to remove the header entirely. |
+| `ContentSecurityPolicy` | `sandbox` | Value of the `Content-Security-Policy` response header. Set to `null` or empty to remove the header. Every response also carries `X-Content-Type-Options: nosniff`. |
 
 ### Local file store (`AddLocalFiles`)
 
@@ -309,6 +310,15 @@ Distributed locks and properties on SQL databases (each has its own README and s
 - [SqlServer](https://www.nuget.org/packages/DCS.WebDav.AspNetCore.Server.Extensions.SqlServer) — `DCS.WebDav.AspNetCore.Server.Extensions.SqlServer`
 - [PostgreSQL](https://www.nuget.org/packages/DCS.WebDav.AspNetCore.Server.Extensions.Npgsql) — `DCS.WebDav.AspNetCore.Server.Extensions.Npgsql`
 
+### SQL lock options (`SqlLockOptions`)
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `ConnectionString` | *(required)* | Database connection string. |
+| `Schema` | `null` | Database schema. |
+| `Table` | `dav_aspnetcore_server_resource_lock` | Lock table name. |
+| `MaxLocks` | `10 000` | Maximum number of active locks; further `LOCK` requests return `507 Insufficient Storage`. Expired locks do not count. Mirrors `AddInMemoryLocks(maxLocks)`. |
+
 ## Breaking changes
 
 Review these before upgrading from an earlier version of this fork.
@@ -367,6 +377,33 @@ returns `507` when exhausted.
 The default `Server` header is `Dav.AspNetCore.Server` (it used to append the assembly version). Set
 `DisableServerName = true` to remove the header entirely.
 
+### Symlinks and junctions outside the store root are rejected (1.3.0)
+
+Paths that resolve through a symlink/junction pointing outside `RootPath` now return `403`, and such links
+are no longer listed in `PROPFIND` results or directory listings.
+
+### Collection locks protect membership (1.3.0)
+
+`PUT`/`MKCOL`/`DELETE`/`MOVE`/`COPY` inside a collection locked with `Depth: 0` now require the collection
+lock token, as required by RFC 4918 §7.4. A `Depth: 0` write lock is enforced both for new members and for
+changes/removals of existing ones.
+
+### Digest requires `qop=auth` (1.3.0)
+
+Digest clients that do not support `qop` (RFC 2069 style) are rejected; they must send `qop=auth`
+(the `nc`, `cnonce` and `opaque` values are also validated against replay).
+
+### Security headers are on by default (1.3.0)
+
+Every response now sends `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. Set
+`WebDavOptions.ContentSecurityPolicy = null` (or empty) to remove the policy header.
+
+### SQL locks are capped (1.4.0)
+
+The SQL lock managers (SQLite, SQL Server, PostgreSQL) cap active locks with `SqlLockOptions.MaxLocks`
+(10 000 by default) and return `507` when exhausted, mirroring the in-memory manager. Raise or lower the
+value as needed.
+
 ## Releases
 
 You can also consume the library **without NuGet.org**: every version is published as a GitHub Release with the `.nupkg` files attached.
@@ -401,3 +438,5 @@ The original copyright and MIT license are preserved. This fork is not affiliate
 - `MS-Author-Via: DAV` header on `OPTIONS` for Office compatibility.
 - **Security hardening (1.1.0)**: path-traversal fix in the local file and XML property stores, `RootPath` now required, Digest anti-replay (nonce/`nc`/opaque validation), `Range` and XML-body DoS fixes, `403` for paths outside the store root, and configurable upload/XML size limits.
 - **Security hardening (1.2.0)**: authentication must be explicit outside Development (`AllowAnonymousAccess` otherwise), malformed headers can no longer cause `500`, the `Server` header no longer leaks the version, lock timeouts default to one hour with a lock cap, `COPY`/`MOVE` follow RFC 4918 `Overwrite`, `GET`/`HEAD` emit `Last-Modified`/`Content-Language`/`ETag`, and logs are sanitized. See [Breaking changes](#breaking-changes).
+- **Security hardening (1.3.0)**: `Depth: 0` collection locks protect the collection membership, expired in-memory locks are purged, `COPY`/`MOVE` validate the `Destination` (`502` outside the mount), the XML property store rewrites files without corruption, uploaded content is sandboxed (`X-Content-Type-Options: nosniff` + `Content-Security-Policy: sandbox`), symlinks/junctions outside `RootPath` return `403`, `PROPFIND` traversal is iterative, and SQL lock refresh returns the refreshed lock.
+- **Security hardening (1.4.0)**: concurrent `PROPPATCH` requests on the same resource no longer lose each other's properties (striped-locking merge in the XML property store), absolute `If` tags that include the path base authorize the store resource, the SQL lock managers cap active locks (`SqlLockOptions.MaxLocks`, `507` when exhausted), corrupt last-modified values from custom stores fail safe instead of returning `500`, and the `Server` header strips every control character.

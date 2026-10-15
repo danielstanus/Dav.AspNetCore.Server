@@ -58,6 +58,23 @@ public class WebDavMiddlewareTest
         Assert.False(headers.ContainsKey("Content-Security-Policy"));
     }
 
+    [Fact]
+    public async Task InvokeAsync_MaliciousServerName_IsSanitized()
+    {
+        // arrange: a CRLF in the configured name must not break out of the header value.
+        var options = new WebDavOptions { ServerName = "evil\r\nX-Injected: 1" };
+        var headers = new HeaderDictionary();
+        var httpContext = CreateHttpContext(headers);
+
+        var middleware = new WebDavMiddleware(_ => Task.CompletedTask, options, NullLogger<WebDavMiddleware>.Instance);
+
+        // act
+        await middleware.InvokeAsync(httpContext.Object);
+
+        // assert
+        Assert.Equal("evilX-Injected: 1", headers["Server"].ToString());
+    }
+
     private static Mock<HttpContext> CreateHttpContext(HeaderDictionary headers)
     {
         var services = new ServiceCollection();
@@ -72,5 +89,22 @@ public class WebDavMiddlewareTest
         httpContext.SetupProperty(s => s.Response.StatusCode);
 
         return httpContext;
+    }
+
+    [Fact]
+    public async Task InvokeAsync_ServerNameWithControlCharacters_IsSanitized()
+    {
+        // arrange
+        var options = new WebDavOptions { ServerName = "a\tb\0c" };
+        var headers = new HeaderDictionary();
+        var httpContext = CreateHttpContext(headers);
+
+        var middleware = new WebDavMiddleware(_ => Task.CompletedTask, options, NullLogger<WebDavMiddleware>.Instance);
+
+        // act
+        await middleware.InvokeAsync(httpContext.Object);
+
+        // assert
+        Assert.Equal("abc", headers["Server"].ToString());
     }
 }

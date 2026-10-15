@@ -34,7 +34,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.NotNull(condition.Uri);
@@ -88,7 +88,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.NotNull(condition.Uri);
@@ -142,7 +142,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.NotNull(condition.Uri);
@@ -167,7 +167,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.NotNull(condition.Uri);
@@ -193,7 +193,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.NotNull(condition.Uri);
@@ -219,7 +219,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.NotNull(condition.Uri);
@@ -291,7 +291,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.Null(condition.Uri);
@@ -342,7 +342,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.Null(condition.Uri);
@@ -393,7 +393,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.Null(condition.Uri);
@@ -417,7 +417,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.Null(condition.Uri);
@@ -442,7 +442,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.Null(condition.Uri);
@@ -467,7 +467,7 @@ public class IfHeaderValueTest
         // assert
         Assert.True(result);
         Assert.NotNull(parsedValue);
-        Assert.Equal(1, parsedValue.Conditions.Count);
+        Assert.Single(parsedValue.Conditions);
 
         var condition = parsedValue.Conditions.First();
         Assert.Null(condition.Uri);

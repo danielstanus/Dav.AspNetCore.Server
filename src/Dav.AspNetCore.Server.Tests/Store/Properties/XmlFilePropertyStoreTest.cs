@@ -114,4 +114,30 @@ public class XmlFilePropertyStoreTest : IDisposable
         Assert.Empty(properties);
         Assert.Equal("<PropertyStore>not closed", await File.ReadAllTextAsync(filePath));
     }
+
+    [Fact]
+    public async Task SaveChangesAsync_ConcurrentSavesOnSameResource_KeepBothProperties()
+    {
+        // arrange: two instances (as in two concurrent requests) load the same empty state.
+        var options = new XmlFilePropertyStoreOptions { RootPath = rootPath, AcceptCustomProperties = true };
+        var item = new TestStoreItem(UriHelper.CreateUri("/doc.txt"));
+        var firstName = XName.Get("one", "urn:test");
+        var secondName = XName.Get("two", "urn:test");
+
+        var storeA = new XmlFilePropertyStore(options);
+        var storeB = new XmlFilePropertyStore(options);
+        Assert.True(await storeA.SetPropertyAsync(item, firstName, PropertyMetadata.Default, false, "1"));
+        Assert.True(await storeB.SetPropertyAsync(item, secondName, PropertyMetadata.Default, false, "2"));
+
+        // act: without merge-on-save the second save would overwrite the file with only its value.
+        await Task.WhenAll(storeA.SaveChangesAsync().AsTask(), storeB.SaveChangesAsync().AsTask());
+
+        // assert
+        var reader = new XmlFilePropertyStore(new XmlFilePropertyStoreOptions { RootPath = rootPath });
+        var properties = (await reader.GetPropertiesAsync(item)).ToDictionary(x => x.Name);
+
+        Assert.Equal(2, properties.Count);
+        Assert.Equal("1", properties[firstName].CurrentValue);
+        Assert.Equal("2", properties[secondName].CurrentValue);
+    }
 }

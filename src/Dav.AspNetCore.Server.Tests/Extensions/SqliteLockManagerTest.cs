@@ -110,4 +110,81 @@ public class SqliteLockManagerTest : IDisposable
         Assert.Equal(DavStatusCode.NoContent, status);
         Assert.Empty(await manager.GetLocksAsync(uri));
     }
+
+    [Fact]
+    public void Constructor_InvalidMaxLocks_Throws()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new SqliteLockManager(new SqlLockOptions
+            {
+                ConnectionString = $"Data Source={databasePath}",
+                MaxLocks = 0
+            }));
+    }
+
+    [Fact]
+    public async Task LockAsync_MaxLocksReached_ReturnsInsufficientStorage()
+    {
+        // arrange
+        using var capped = new SqliteLockManager(new SqlLockOptions
+        {
+            ConnectionString = $"Data Source={databasePath}",
+            MaxLocks = 1
+        });
+
+        var first = await capped.LockAsync(
+            UriHelper.CreateUri("/one.txt"),
+            LockType.Exclusive,
+            new XElement("owner", "xUnit"),
+            recursive: false,
+            TimeSpan.FromMinutes(5));
+        Assert.Equal(DavStatusCode.Ok, first.StatusCode);
+
+        // act
+        var second = await capped.LockAsync(
+            UriHelper.CreateUri("/two.txt"),
+            LockType.Exclusive,
+            new XElement("owner", "xUnit"),
+            recursive: false,
+            TimeSpan.FromMinutes(5));
+
+        // assert
+        Assert.Equal(DavStatusCode.InsufficientStorage, second.StatusCode);
+        Assert.Null(second.ResourceLock);
+    }
+
+    [Fact]
+    public async Task LockAsync_ExpiredLocksDoNotCountTowardsTheLimit()
+    {
+        // arrange: an expired row inserted directly (the API only creates fresh locks).
+        var nowSeconds = (long)(DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds;
+        using (var connection = new SqliteConnection($"Data Source={databasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "INSERT INTO dav_aspnetcore_server_resource_lock VALUES (" +
+                "'urn:uuid:00000000-0000-0000-0000-000000000000', '/expired.txt', 0, '<owner/>', 0, 300, @Issued, 1);";
+            command.Parameters.Add(new SqliteParameter("@Issued", nowSeconds - 600));
+            command.ExecuteNonQuery();
+        }
+
+        using var capped = new SqliteLockManager(new SqlLockOptions
+        {
+            ConnectionString = $"Data Source={databasePath}",
+            MaxLocks = 1
+        });
+
+        // act
+        var result = await capped.LockAsync(
+            UriHelper.CreateUri("/new.txt"),
+            LockType.Exclusive,
+            new XElement("owner", "xUnit"),
+            recursive: false,
+            TimeSpan.FromMinutes(5));
+
+        // assert
+        Assert.Equal(DavStatusCode.Ok, result.StatusCode);
+        Assert.NotNull(result.ResourceLock);
+    }
 }

@@ -30,7 +30,9 @@ internal static class HttpContextExtensions
 
         using var memoryStream = new MemoryStream();
 
-        var xmlWriter = XmlWriter.Create(memoryStream, new XmlWriterSettings
+        // The writer must be disposed even when WriteToAsync throws (cs/local-not-disposed), and
+        // flushed before the buffered bytes are measured and copied (cs/local-not-disposed).
+        await using var xmlWriter = XmlWriter.Create(memoryStream, new XmlWriterSettings
         {
             Encoding = Utf8Encoding, 
             Indent = false,
@@ -40,7 +42,7 @@ internal static class HttpContextExtensions
         });
         
         await document.WriteToAsync(xmlWriter, cancellationToken);
-        await xmlWriter.DisposeAsync();
+        await xmlWriter.FlushAsync();
         
         context.SetResult(statusCode);
 
@@ -165,12 +167,46 @@ internal static class HttpContextExtensions
         
         return new WebDavRequestHeaders
         {
-            If = ifHeaderValue?.Conditions ?? Array.Empty<IfHeaderValueCondition>(),
+            If = StripPathBaseFromTags(request, ifHeaderValue?.Conditions),
             Depth = depthHeaderValue?.Depth,
             Destination = destinationHeaderValue?.Destination,
             Overwrite = overwriteHeaderValue?.Overwrite,
             LockTokenUri = lockTokenHeaderValue?.Uri,
             Timeouts = timeoutHeaderValue?.Timeouts ?? Array.Empty<TimeSpan>()
         };
+    }
+
+    /// <summary>
+    /// Maps tagged <c>If</c> conditions that address this WebDAV mount with an absolute uri
+    /// (for example <c>&lt;http://host/dav/dir&gt;</c>) to the store uri (<c>/dir</c>), so the
+    /// submitted lock token matches the resource lock. Tags that do not belong to the mount
+    /// (relative tags, foreign servers) are kept untouched.
+    /// </summary>
+    private static IReadOnlyCollection<IfHeaderValueCondition> StripPathBaseFromTags(
+        HttpRequest request,
+        IEnumerable<IfHeaderValueCondition>? conditions)
+    {
+        if (conditions == null)
+            return Array.Empty<IfHeaderValueCondition>();
+
+        var tagged = conditions.ToArray();
+
+        // Tags parsed from plain paths are file-scheme uris and already store-relative; only a
+        // network-scheme tag can embed the mount prefix, so the path base is only consulted then.
+        if (!tagged.Any(condition => condition.Uri != null &&
+                condition.Uri.IsAbsoluteUri &&
+                condition.Uri.Scheme != Uri.UriSchemeFile))
+            return tagged;
+
+        var pathBase = request.PathBase;
+        if (!pathBase.HasValue)
+            return tagged;
+
+        return tagged
+            .Select(condition => condition.Uri != null &&
+                UriHelper.TryRemovePathBase(pathBase.Value, condition.Uri, out var stripped)
+                    ? condition with { Uri = stripped }
+                    : condition)
+            .ToArray();
     }
 }

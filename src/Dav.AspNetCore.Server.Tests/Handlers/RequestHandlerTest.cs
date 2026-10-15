@@ -77,7 +77,7 @@ public class RequestHandlerTest
         httpContext.SetupSet(context => context.Response.StatusCode = StatusCodes.Status404NotFound);
         
         var store = new Mock<IStore>(MockBehavior.Strict);
-        store.Setup(s => s.GetItemAsync(UriHelper.CreateUri("/"), It.IsAny<CancellationToken>())).ReturnsAsync((IStoreCollection?)null);
+        store.Setup(s => s.GetItemAsync(UriHelper.CreateUri("/"), It.IsAny<CancellationToken>())).ReturnsAsync(default(IStoreCollection));
 
         var requestHandler = new RequestHandlerImpl();
         
@@ -176,7 +176,7 @@ public class RequestHandlerTest
         requestServices.AddSingleton(lockManager.Object);
         requestServices.AddSingleton(propertyManager.Object);
 
-        var responseStream = new MemoryStream();
+        using var responseStream = new MemoryStream();
         
         var httpContext = new Mock<HttpContext>(MockBehavior.Strict);
         httpContext.Setup(s => s.Request.Path).Returns(new PathString("/"));
@@ -539,7 +539,7 @@ public class RequestHandlerTest
         var collectionUri = UriHelper.CreateUri("/");
         var collection = new Mock<IStoreCollection>();
         collection.Setup(s => s.Uri).Returns(collectionUri);
-        collection.Setup(s => s.GetItemAsync("test.txt", It.IsAny<CancellationToken>())).ReturnsAsync((IStoreItem?)null);
+        collection.Setup(s => s.GetItemAsync("test.txt", It.IsAny<CancellationToken>())).ReturnsAsync(default(IStoreItem));
         
         var store = new Mock<IStore>(MockBehavior.Strict);
         store.Setup(s => s.GetItemAsync(collectionUri, It.IsAny<CancellationToken>())).ReturnsAsync(collection.Object);
@@ -881,6 +881,115 @@ public class RequestHandlerTest
     }
 
     [Theory]
+    [InlineData("not-a-date")]
+    [InlineData(null)]
+    public async Task HandleRequestAsync_IfUnmodifiedSinceUnparsableValue_ReturnsPreConditionFailed(string? lastModified)
+    {
+        // arrange: a custom store may return a last-modified value that is not a date;
+        // it must fail the precondition instead of surfacing a 500.
+        var requestServices = new ServiceCollection();
+
+        var options = new WebDavOptions();
+        var lockManager = new Mock<ILockManager>(MockBehavior.Strict);
+
+        requestServices.AddSingleton(options);
+        requestServices.AddSingleton(lockManager.Object);
+
+        var headers = new HeaderDictionary
+        {
+            ["If-Unmodified-Since"] = DateTimeOffset.UtcNow.ToString("R")
+        };
+
+        var httpContext = new Mock<HttpContext>(MockBehavior.Strict);
+        httpContext.Setup(s => s.Request.Path).Returns(new PathString("/test.txt"));
+        httpContext.Setup(s => s.Request.Headers).Returns(headers);
+        httpContext.Setup(s => s.RequestServices).Returns(requestServices.BuildServiceProvider);
+        httpContext.SetupSet(s => s.Response.StatusCode = StatusCodes.Status412PreconditionFailed);
+
+        var item = new Mock<IStoreItem>();
+        var propertyManager = new Mock<IPropertyManager>();
+        propertyManager.Setup(s => s.GetPropertyAsync(item.Object, XmlNames.GetLastModified, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PropertyResult(DavStatusCode.Ok, lastModified));
+
+        requestServices.AddSingleton(propertyManager.Object);
+
+        var collectionUri = UriHelper.CreateUri("/");
+        var collection = new Mock<IStoreCollection>();
+        collection.Setup(s => s.Uri).Returns(collectionUri);
+        collection.Setup(s => s.GetItemAsync("test.txt", It.IsAny<CancellationToken>())).ReturnsAsync(item.Object);
+
+        var store = new Mock<IStore>(MockBehavior.Strict);
+        store.Setup(s => s.GetItemAsync(collectionUri, It.IsAny<CancellationToken>())).ReturnsAsync(collection.Object);
+
+        var requestHandler = new RequestHandlerImpl();
+
+        // act
+        await requestHandler.HandleRequestAsync(httpContext.Object, store.Object);
+
+        // assert
+        Assert.False(requestHandler.OverrideCalled);
+
+        lockManager.VerifyAll();
+        httpContext.VerifyAll();
+        collection.VerifyAll();
+        store.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData("not-a-date")]
+    [InlineData(null)]
+    public async Task HandleRequestAsync_IfModifiedSinceUnparsableValue_Continues(string? lastModified)
+    {
+        // arrange: an unparsable value simply does not satisfy the condition (serve the content).
+        var requestServices = new ServiceCollection();
+
+        var options = new WebDavOptions();
+        var lockManager = new Mock<ILockManager>(MockBehavior.Strict);
+
+        requestServices.AddSingleton(options);
+        requestServices.AddSingleton(lockManager.Object);
+
+        var headers = new HeaderDictionary
+        {
+            ["If-Modified-Since"] = DateTimeOffset.UtcNow.ToString("R")
+        };
+
+        var httpContext = new Mock<HttpContext>(MockBehavior.Strict);
+        httpContext.Setup(s => s.Request.Path).Returns(new PathString("/test.txt"));
+        httpContext.Setup(s => s.Request.Headers).Returns(headers);
+        httpContext.Setup(s => s.Request.Method).Returns(WebDavMethods.Get);
+        httpContext.Setup(s => s.RequestServices).Returns(requestServices.BuildServiceProvider);
+
+        var item = new Mock<IStoreItem>();
+        var propertyManager = new Mock<IPropertyManager>();
+        propertyManager.Setup(s => s.GetPropertyAsync(item.Object, XmlNames.GetLastModified, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PropertyResult(DavStatusCode.Ok, lastModified));
+
+        requestServices.AddSingleton(propertyManager.Object);
+
+        var collectionUri = UriHelper.CreateUri("/");
+        var collection = new Mock<IStoreCollection>();
+        collection.Setup(s => s.Uri).Returns(collectionUri);
+        collection.Setup(s => s.GetItemAsync("test.txt", It.IsAny<CancellationToken>())).ReturnsAsync(item.Object);
+
+        var store = new Mock<IStore>(MockBehavior.Strict);
+        store.Setup(s => s.GetItemAsync(collectionUri, It.IsAny<CancellationToken>())).ReturnsAsync(collection.Object);
+
+        var requestHandler = new RequestHandlerImpl();
+
+        // act
+        await requestHandler.HandleRequestAsync(httpContext.Object, store.Object);
+
+        // assert
+        Assert.True(requestHandler.OverrideCalled);
+
+        lockManager.VerifyAll();
+        httpContext.VerifyAll();
+        collection.VerifyAll();
+        store.VerifyAll();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task CheckLockedAsync(bool isLocked)
@@ -1100,13 +1209,14 @@ public class RequestHandlerTest
         httpContext.Setup(s => s.Request.Headers).Returns(new HeaderDictionary());
         httpContext.Setup(s => s.Request.Method).Returns(WebDavMethods.Put);
         httpContext.Setup(s => s.RequestServices).Returns(requestServices.BuildServiceProvider);
-        SetupLockedResponse(httpContext);
+        using var lockedBody = new MemoryStream();
+        SetupLockedResponse(httpContext, lockedBody);
 
         var parentUri = UriHelper.CreateUri("/dir/new.txt").GetParent();
         var collection = new Mock<IStoreCollection>();
         collection.Setup(s => s.Uri).Returns(UriHelper.NormalizeLockUri(parentUri));
         collection.Setup(s => s.GetItemAsync("new.txt", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IStoreItem?)null);
+            .ReturnsAsync(default(IStoreItem));
 
         var store = new Mock<IStore>(MockBehavior.Strict);
         store.Setup(s => s.GetItemAsync(parentUri, It.IsAny<CancellationToken>()))
@@ -1164,7 +1274,7 @@ public class RequestHandlerTest
         var collection = new Mock<IStoreCollection>();
         collection.Setup(s => s.Uri).Returns(UriHelper.NormalizeLockUri(parentUri));
         collection.Setup(s => s.GetItemAsync("new.txt", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IStoreItem?)null);
+            .ReturnsAsync(default(IStoreItem));
 
         var store = new Mock<IStore>(MockBehavior.Strict);
         store.Setup(s => s.GetItemAsync(parentUri, It.IsAny<CancellationToken>()))
@@ -1212,7 +1322,8 @@ public class RequestHandlerTest
         httpContext.Setup(s => s.Request.Headers).Returns(new HeaderDictionary());
         httpContext.Setup(s => s.Request.Method).Returns(WebDavMethods.Delete);
         httpContext.Setup(s => s.RequestServices).Returns(requestServices.BuildServiceProvider);
-        SetupLockedResponse(httpContext);
+        using var lockedBody = new MemoryStream();
+        SetupLockedResponse(httpContext, lockedBody);
 
         var item = new Mock<IStoreItem>();
         var parentUri = UriHelper.CreateUri("/dir/file.txt").GetParent();
@@ -1323,7 +1434,8 @@ public class RequestHandlerTest
         httpContext.Setup(s => s.Request.Headers).Returns(headers);
         httpContext.Setup(s => s.Request.Method).Returns(WebDavMethods.Copy);
         httpContext.Setup(s => s.RequestServices).Returns(requestServices.BuildServiceProvider);
-        SetupLockedResponse(httpContext);
+        using var lockedBody = new MemoryStream();
+        SetupLockedResponse(httpContext, lockedBody);
 
         var sourceItem = new Mock<IStoreItem>();
         var sourceCollection = new Mock<IStoreCollection>();
@@ -1445,7 +1557,7 @@ public class RequestHandlerTest
         store.Setup(s => s.GetItemAsync(UriHelper.CreateUri("/"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(collection.Object);
         store.Setup(s => s.GetItemAsync(UriHelper.CreateUri("/missing/"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IStoreCollection?)null);
+            .ReturnsAsync(default(IStoreCollection));
 
         var requestHandler = new RequestHandlerImpl();
 
@@ -1472,9 +1584,9 @@ public class RequestHandlerTest
             TimeSpan.Zero,
             DateTime.Now);
 
-    private static void SetupLockedResponse(Mock<HttpContext> httpContext)
+    private static void SetupLockedResponse(Mock<HttpContext> httpContext, MemoryStream body)
     {
-        httpContext.Setup(s => s.Response.Body).Returns(new MemoryStream());
+        httpContext.Setup(s => s.Response.Body).Returns(body);
         httpContext.Setup(s => s.Request.PathBase).Returns(PathString.Empty);
         httpContext.SetupSet(s => s.Response.ContentType = "application/xml; charset=\"utf-8\"");
         httpContext.SetupSet(s => s.Response.ContentLength = It.IsAny<long>());

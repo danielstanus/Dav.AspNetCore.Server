@@ -76,19 +76,24 @@ internal class WebDavMiddleware
         var resourceStore = context.RequestServices.GetService<IStore>();
         if (resourceStore == null)
             throw new InvalidOperationException("MapWebDav was used but it was never added. Use AddWebDav during service configuration.");
-        
+
         if (!webDavOptions.DisableServerName)
-            context.Response.Headers["Server"] = string.IsNullOrWhiteSpace(webDavOptions.ServerName)
+        {
+            // The server name comes from configuration: strip control characters so it cannot
+            // break out of the header value or make Kestrel reject the response (L-01 pattern).
+            var serverName = string.IsNullOrWhiteSpace(webDavOptions.ServerName)
                 ? DefaultServerName
                 : webDavOptions.ServerName;
-        
+            context.Response.Headers["Server"] = SanitizeHeaderValue(serverName);
+        }
+
         if (!RequestHandlerFactory.TryGetRequestHandler(context.Request.Method, out var handler))
         {
             logger.LogInformation("Request {Method} is not implemented.", method);
             context.Response.StatusCode = StatusCodes.Status501NotImplemented;
             return;
         }
-        
+
         logger.LogInformation("Request starting {Method} {Path}", method, path);
 
         try
@@ -105,11 +110,11 @@ internal class WebDavMiddleware
         catch (Exception e)
         {
             logger.LogError(e, "Unexpected error while handling request {Method} {Path} {ElapsedMs}ms", method, path, (DateTime.UtcNow - middlewareStart).TotalMilliseconds);
-            
+
             if (!context.Response.HasStarted)
                 context.Response.StatusCode = StatusCodes.Status500InternalServerError;
         }
-        
+
         logger.LogInformation("Request finished {Method} {Path} {StatusCode} {ElapsedMs}ms", method, path, context.Response.StatusCode, (DateTime.UtcNow - middlewareStart).TotalMilliseconds);
     }
 
@@ -121,6 +126,20 @@ internal class WebDavMiddleware
         var builder = new StringBuilder(value.Length);
         foreach (var character in value)
             builder.Append(char.IsControl(character) ? '?' : character);
+
+        return builder.ToString();
+    }
+
+    private static string SanitizeHeaderValue(string value)
+    {
+        // Strip every control character, not just CRLF: Kestrel rejects the response (500)
+        // for any of them, and the value comes from operator configuration (R-09).
+        var builder = new StringBuilder(value.Length);
+        foreach (var character in value)
+        {
+            if (!char.IsControl(character))
+                builder.Append(character);
+        }
 
         return builder.ToString();
     }

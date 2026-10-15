@@ -35,16 +35,16 @@ public class DestinationHeaderValueTest
     [InlineData("/test1", "/test1")]
     [InlineData("test1", "/test1")]
     [InlineData("http://localhost:500/test1", "/test1")]
-    public void Parse(string input, string? uriString)
+    public void Parse(string? input, string? uriString)
     {
         // act
         if (uriString == null)
         {
-            Assert.Throws<FormatException>(() => DestinationHeaderValue.Parse(input));
+            Assert.Throws<FormatException>(() => DestinationHeaderValue.Parse(input!));
             return;
         }
 
-        var result = DestinationHeaderValue.Parse(input);
+        var result = DestinationHeaderValue.Parse(input!);
 
         // assert
         Assert.Equal(UriHelper.CreateUri(uriString), result.Destination);

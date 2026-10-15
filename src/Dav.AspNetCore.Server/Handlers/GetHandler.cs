@@ -74,7 +74,8 @@ internal class GetHandler : RequestHandler
 
             if (requestHeaders.IfRange.LastModified != null &&
                 !string.IsNullOrWhiteSpace(lastModified) &&
-                requestHeaders.IfRange.LastModified != DateTimeOffset.Parse(lastModified))
+                (!DateTimeOffset.TryParse(lastModified, out var ifRangeModified) ||
+                 requestHeaders.IfRange.LastModified != ifRangeModified))
             {
                 disableRanges = true;
             }
